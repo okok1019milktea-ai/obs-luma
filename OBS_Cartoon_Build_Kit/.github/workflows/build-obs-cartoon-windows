@@ -1,0 +1,115 @@
+name: Build OBS Cartoon Buttons (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build portable OBS Studio with Cartoon Buttons
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
+    env:
+      CI: 'true'
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout the small build kit
+        uses: actions/checkout@v4
+
+      - name: Clone the exact OBS source revision
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $obsCommit = '8057a2e642bd3700d3ace9dce987e12d3c99b0b8'
+          git clone --no-checkout https://github.com/obsproject/obs-studio.git obs-studio
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the OBS Studio source repository.' }
+          git -C obs-studio fetch --tags origin
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch OBS tags.' }
+          git -C obs-studio checkout --detach $obsCommit
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the OBS source revision used by the supplied archive.' }
+          git -C obs-studio submodule sync --recursive
+          if ($LASTEXITCODE -ne 0) { throw 'Could not sync OBS submodules.' }
+          git -C obs-studio submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) { throw 'Could not initialize OBS submodules.' }
+          Write-Host "Using OBS source commit $obsCommit"
+
+      - name: Apply the cartoon button patch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'patches/cartoon-buttons.patch'
+          if (-not (Test-Path $patch)) { throw "Patch file not found: $patch" }
+          git -C obs-studio apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Cartoon button patch does not apply cleanly.' }
+          git -C obs-studio apply $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply cartoon button patch.' }
+          Write-Host 'Cartoon styling applied to the OBS control buttons.'
+
+      - name: Build OBS Studio (Release x64)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location obs-studio
+          try {
+            ./.github/scripts/Build-Windows.ps1 -Target x64 -Configuration Release
+            if ($LASTEXITCODE -ne 0) { throw 'OBS Windows build failed.' }
+          }
+          finally { Pop-Location }
+
+      - name: Package the portable application
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location obs-studio
+          try {
+            ./.github/scripts/Package-Windows.ps1 -Target x64 -Configuration Release
+            if ($LASTEXITCODE -ne 0) { throw 'OBS packaging failed.' }
+          }
+          finally { Pop-Location }
+
+      - name: Verify OBS executable and create portable ZIP
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = Join-Path $env:GITHUB_WORKSPACE 'obs-studio/build_x64'
+          $package = Get-ChildItem -Path $buildDir -Filter '*windows-x64.zip' -File | Select-Object -First 1
+          if (-not $package) { throw 'The portable OBS package ZIP was not produced.' }
+
+          $portableDir = Join-Path $env:GITHUB_WORKSPACE 'OBS-Cartoon-Portable'
+          if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
+          Expand-Archive -LiteralPath $package.FullName -DestinationPath $portableDir
+
+          $obsExe = Get-ChildItem -Path $portableDir -Filter 'obs64.exe' -File -Recurse | Select-Object -First 1
+          if (-not $obsExe) { throw 'obs64.exe was not found in the packaged application.' }
+
+          $readme = @'
+          OBS Studio - Cartoon Buttons Build
+
+          Launch the application using the included obs64.exe (normally under bin\\64bit).
+          Do not move obs64.exe out of the portable folder: OBS needs its DLLs, plugins,
+          Qt files, locale files, and other runtime resources beside it.
+
+          This build is based on OBS Studio and retains its GPL licensing and notices.
+          Only the main control buttons have been restyled with a pastel, hand-drawn look.
+          Streaming, recording, replay buffer, virtual camera, and settings logic are unchanged.
+          '@
+          Set-Content -LiteralPath (Join-Path $portableDir 'README-Cartoon-Buttons.txt') -Value $readme -Encoding UTF8
+
+          $outputZip = Join-Path $env:GITHUB_WORKSPACE 'OBS-Cartoon-Buttons-Windows-x64.zip'
+          if (Test-Path $outputZip) { Remove-Item $outputZip -Force }
+          Compress-Archive -Path (Join-Path $portableDir '*') -DestinationPath $outputZip -CompressionLevel Optimal
+
+          "Verified executable: $($obsExe.FullName.Replace($portableDir, ''))" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "Portable package: OBS-Cartoon-Buttons-Windows-x64.zip" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Get-Item $outputZip | Format-List Name, Length, LastWriteTime
+
+      - name: Upload portable OBS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OBS-Cartoon-Buttons-Windows-x64
+          path: OBS-Cartoon-Buttons-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
