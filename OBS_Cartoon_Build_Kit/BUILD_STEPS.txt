@@ -1,0 +1,10 @@
+1. Create an empty GitHub repository.
+2. Upload the contents of this folder, including the hidden .github folder.
+3. Commit the files.
+4. Open Actions.
+5. Select: Build OBS Cartoon Buttons (Windows x64).
+6. Click Run workflow.
+7. Download the OBS-Cartoon-Buttons-Windows-x64 artifact when it succeeds.
+8. Extract it and run obs64.exe from the bin/64bit folder.
+
+Do not run obs64.exe outside the extracted portable folder. It needs companion files.

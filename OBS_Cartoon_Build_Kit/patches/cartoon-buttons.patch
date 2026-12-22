@@ -1,0 +1,101 @@
+diff --git a/frontend/widgets/OBSBasicControls.cpp b/frontend/widgets/OBSBasicControls.cpp
+index 81d8ad8..315b666 100644
+--- a/frontend/widgets/OBSBasicControls.cpp
++++ b/frontend/widgets/OBSBasicControls.cpp
+@@ -4,11 +4,96 @@
+ 
+ #include "moc_OBSBasicControls.cpp"
+ 
++#include <QAbstractAnimation>
++#include <QGraphicsOpacityEffect>
++#include <QPropertyAnimation>
++#include <QPushButton>
++
+ OBSBasicControls::OBSBasicControls(OBSBasic *main) : QFrame(nullptr), ui(new Ui::OBSBasicControls)
+ {
+ 	/* Create UI elements */
+ 	ui->setupUi(this);
+ 
++	/*
++	 * Cartoon hand-drawn action buttons. This intentionally styles only the
++	 * main control dock so the rest of OBS remains familiar and usable.
++	 * Original signals and recording/streaming logic are left untouched.
++	 */
++	ui->controlsFrame->setStyleSheet(QStringLiteral(R"QSS(
++		QFrame#controlsFrame {
++			background-color: #fbf7ed;
++			border: 2px solid #625b50;
++			border-radius: 13px;
++		}
++		QPushButton {
++			color: #38342e;
++			background-color: #fff8e8;
++			border: 2px solid #514b42;
++			border-bottom: 4px solid #514b42;
++			border-radius: 11px;
++			padding: 7px 11px;
++			min-height: 28px;
++			font-weight: 600;
++		}
++		QPushButton:hover {
++			background-color: #fff0c7;
++			border-color: #3978a8;
++		}
++		QPushButton:pressed {
++			background-color: #f4d99b;
++			border-bottom-width: 2px;
++			padding-top: 9px;
++			padding-bottom: 5px;
++		}
++		QPushButton:disabled {
++			color: #9b9489;
++			background-color: #eee9df;
++			border-color: #bdb6aa;
++		}
++		QPushButton#streamButton { background-color: #d9edff; }
++		QPushButton#broadcastButton { background-color: #eadfff; }
++		QPushButton#recordButton { background-color: #ffdcd4; }
++		QPushButton#pauseRecordButton { background-color: #ffe9bd; }
++		QPushButton#replayBufferButton { background-color: #fff0bd; }
++		QPushButton#saveReplayButton { background-color: #e1f2d7; }
++		QPushButton#virtualCamButton { background-color: #e7e1ff; }
++		QPushButton#virtualCamConfigButton { background-color: #f4e8d2; }
++		QPushButton#modeSwitch { background-color: #dcecff; }
++		QPushButton#settingsButton { background-color: #fff0cf; }
++		QPushButton#streamButton[class~="state-active"],
++		QPushButton#broadcastButton[broadcastState="active"] {
++			background-color: #c9efd8;
++			border-color: #397b56;
++		}
++	)QSS"));
++
++	/* Give each real action button a soft animated press response. */
++	auto addCrayonPressAnimation = [](QPushButton *button) {
++		button->setCursor(Qt::PointingHandCursor);
++		QObject::connect(button, &QPushButton::pressed, button, [button]() {
++			auto *effect = qobject_cast<QGraphicsOpacityEffect *>(button->graphicsEffect());
++			if (!effect) {
++				effect = new QGraphicsOpacityEffect(button);
++				button->setGraphicsEffect(effect);
++			}
++			for (auto *running : effect->findChildren<QPropertyAnimation *>())
++				running->stop();
++			effect->setOpacity(1.0);
++			auto *animation = new QPropertyAnimation(effect, "opacity", effect);
++			animation->setDuration(145);
++			animation->setStartValue(1.0);
++			animation->setKeyValueAt(0.38, 0.78);
++			animation->setEndValue(1.0);
++			animation->start(QAbstractAnimation::DeleteWhenStopped);
++		});
++	};
++
++	for (QPushButton *button : {ui->streamButton, ui->broadcastButton, ui->recordButton,
++				ui->pauseRecordButton, ui->replayBufferButton, ui->saveReplayButton,
++				ui->virtualCamButton, ui->virtualCamConfigButton, ui->modeSwitch, ui->settingsButton}) {
++		addCrayonPressAnimation(button);
++	}
++
+ 	streamButtonMenu.reset(new QMenu());
+ 	startStreamAction = streamButtonMenu->addAction(QTStr("Basic.Main.StartStreaming"));
+ 	stopStreamAction = streamButtonMenu->addAction(QTStr("Basic.Main.StopStreaming"));
