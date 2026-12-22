@@ -59,7 +59,7 @@ jobs:
             }
 
             Write-Host 'ATL headers are missing. Installing official Visual Studio ATL/MFC components...'
-            $argumentString = 'modify --installPath "0" --add Microsoft.VisualStudio.Component.VC.ATL --add Microsoft.VisualStudio.Component.VC.ATLMFC --quiet --norestart --nocache' -f $vsPath
+            $argumentString = 'modify --installPath "{0}" --add Microsoft.VisualStudio.Component.VC.ATL --add Microsoft.VisualStudio.Component.VC.ATLMFC --quiet --norestart --nocache' -f $vsPath
             $install = Start-Process -FilePath $installer -ArgumentList $argumentString -Wait -PassThru -WindowStyle Hidden
             Write-Host "Visual Studio Installer exit code: $($install.ExitCode)"
             if ($install.ExitCode -notin @(0, 3010)) {
@@ -119,6 +119,36 @@ jobs:
           git -C obs-studio apply $patch
           if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Cartoon Buttons patch.' }
           Write-Host 'Cartoon styling applied; original OBS control signals and logic remain unchanged.'
+
+      - name: Use the Visual Studio 2022 CMake generator available on windows-2022
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $presetPath = Join-Path $env:GITHUB_WORKSPACE 'obs-studio/CMakePresets.json'
+          if (-not (Test-Path -LiteralPath $presetPath)) {
+            throw "OBS CMakePresets.json was not found: $presetPath"
+          }
+
+          $presetText = [System.IO.File]::ReadAllText($presetPath)
+          $oldGenerator = 'Visual Studio 18 2026'
+          $newGenerator = 'Visual Studio 17 2022'
+          $occurrences = ([regex]::Matches($presetText, [regex]::Escape($oldGenerator))).Count
+          if ($occurrences -lt 1) {
+            throw "Expected to find '$oldGenerator' in OBS CMakePresets.json; refusing to make an unverified change."
+          }
+
+          $presetText = $presetText.Replace($oldGenerator, $newGenerator)
+          $null = $presetText | ConvertFrom-Json -ErrorAction Stop
+          [System.IO.File]::WriteAllText($presetPath, $presetText, [System.Text.UTF8Encoding]::new($false))
+
+          $verifiedText = [System.IO.File]::ReadAllText($presetPath)
+          if ($verifiedText.Contains($oldGenerator)) {
+            throw "The unsupported generator '$oldGenerator' is still present after the update."
+          }
+          if (-not $verifiedText.Contains($newGenerator)) {
+            throw "The supported generator '$newGenerator' was not written to CMakePresets.json."
+          }
+          Write-Host "Updated $occurrences Windows generator entries: $oldGenerator -> $newGenerator"
+          Write-Host 'The preset JSON was parsed successfully.'
 
       - name: Build OBS Studio (Release x64)
         run: |
