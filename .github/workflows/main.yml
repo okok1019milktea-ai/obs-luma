@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-windows:
     name: Build portable OBS Studio with Cartoon Buttons
-    runs-on: windows-2025-vs2026
+    runs-on: windows-latest
     timeout-minutes: 180
     env:
       CI: 'true'
@@ -20,10 +20,10 @@ jobs:
         shell: pwsh
 
     steps:
-      - name: Checkout the small build kit
+      - name: Checkout build workflow repository
         uses: actions/checkout@v4
 
-      - name: Clone the exact OBS source revision
+      - name: Clone the pinned OBS source revision
         run: |
           $ErrorActionPreference = 'Stop'
           $obsCommit = '8057a2e642bd3700d3ace9dce987e12d3c99b0b8'
@@ -32,45 +32,54 @@ jobs:
           git -C obs-studio fetch --tags origin
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch OBS tags.' }
           git -C obs-studio checkout --detach $obsCommit
-          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the OBS source revision used by the supplied archive.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned OBS source revision.' }
           git -C obs-studio submodule sync --recursive
           if ($LASTEXITCODE -ne 0) { throw 'Could not sync OBS submodules.' }
           git -C obs-studio submodule update --init --recursive
           if ($LASTEXITCODE -ne 0) { throw 'Could not initialize OBS submodules.' }
           Write-Host "Using OBS source commit $obsCommit"
 
-      - name: Apply the cartoon button patch
+      - name: Create the embedded Cartoon Buttons patch
         run: |
           $ErrorActionPreference = 'Stop'
-          $patch = Join-Path $env:GITHUB_WORKSPACE 'patches/cartoon-buttons.patch'
-          if (-not (Test-Path $patch)) { throw "Patch file not found: $patch" }
+          $patchPath = Join-Path $env:RUNNER_TEMP 'cartoon-buttons.patch'
+          $patchBase64 = 'ZGlmZiAtLWdpdCBhL2Zyb250ZW5kL3dpZGdldHMvT0JTQmFzaWNDb250cm9scy5jcHAgYi9mcm9udGVuZC93aWRnZXRzL09CU0Jhc2ljQ29udHJvbHMuY3BwCmluZGV4IDgxZDhhZDguLjMxNWI2NjYgMTAwNjQ0Ci0tLSBhL2Zyb250ZW5kL3dpZGdldHMvT0JTQmFzaWNDb250cm9scy5jcHAKKysrIGIvZnJvbnRlbmQvd2lkZ2V0cy9PQlNCYXNpY0NvbnRyb2xzLmNwcApAQCAtNCwxMSArNCw5NiBAQAogCiAjaW5jbHVkZSAibW9jX09CU0Jhc2ljQ29udHJvbHMuY3BwIgogCisjaW5jbHVkZSA8UUFic3RyYWN0QW5pbWF0aW9uPgorI2luY2x1ZGUgPFFHcmFwaGljc09wYWNpdHlFZmZlY3Q+CisjaW5jbHVkZSA8UVByb3BlcnR5QW5pbWF0aW9uPgorI2luY2x1ZGUgPFFQdXNoQnV0dG9uPgorCiBPQlNCYXNpY0NvbnRyb2xzOjpPQlNCYXNpY0NvbnRyb2xzKE9CU0Jhc2ljICptYWluKSA6IFFGcmFtZShudWxscHRyKSwgdWkobmV3IFVpOjpPQlNCYXNpY0NvbnRyb2xzKQogewogCS8qIENyZWF0ZSBVSSBlbGVtZW50cyAqLwogCXVpLT5zZXR1cFVpKHRoaXMpOwogCisJLyoKKwkgKiBDYXJ0b29uIGhhbmQtZHJhd24gYWN0aW9uIGJ1dHRvbnMuIFRoaXMgaW50ZW50aW9uYWxseSBzdHlsZXMgb25seSB0aGUKKwkgKiBtYWluIGNvbnRyb2wgZG9jayBzbyB0aGUgcmVzdCBvZiBPQlMgcmVtYWlucyBmYW1pbGlhciBhbmQgdXNhYmxlLgorCSAqIE9yaWdpbmFsIHNpZ25hbHMgYW5kIHJlY29yZGluZy9zdHJlYW1pbmcgbG9naWMgYXJlIGxlZnQgdW50b3VjaGVkLgorCSAqLworCXVpLT5jb250cm9sc0ZyYW1lLT5zZXRTdHlsZVNoZWV0KFFTdHJpbmdMaXRlcmFsKFIiUVNTKAorCQlRRnJhbWUjY29udHJvbHNGcmFtZSB7CisJCQliYWNrZ3JvdW5kLWNvbG9yOiAjZmJmN2VkOworCQkJYm9yZGVyOiAycHggc29saWQgIzYyNWI1MDsKKwkJCWJvcmRlci1yYWRpdXM6IDEzcHg7CisJCX0KKwkJUVB1c2hCdXR0b24geworCQkJY29sb3I6ICMzODM0MmU7CisJCQliYWNrZ3JvdW5kLWNvbG9yOiAjZmZmOGU4OworCQkJYm9yZGVyOiAycHggc29saWQgIzUxNGI0MjsKKwkJCWJvcmRlci1ib3R0b206IDRweCBzb2xpZCAjNTE0YjQyOworCQkJYm9yZGVyLXJhZGl1czogMTFweDsKKwkJCXBhZGRpbmc6IDdweCAxMXB4OworCQkJbWluLWhlaWdodDogMjhweDsKKwkJCWZvbnQtd2VpZ2h0OiA2MDA7CisJCX0KKwkJUVB1c2hCdXR0b246aG92ZXIgeworCQkJYmFja2dyb3VuZC1jb2xvcjogI2ZmZjBjNzsKKwkJCWJvcmRlci1jb2xvcjogIzM5NzhhODsKKwkJfQorCQlRUHVzaEJ1dHRvbjpwcmVzc2VkIHsKKwkJCWJhY2tncm91bmQtY29sb3I6ICNmNGQ5OWI7CisJCQlib3JkZXItYm90dG9tLXdpZHRoOiAycHg7CisJCQlwYWRkaW5nLXRvcDogOXB4OworCQkJcGFkZGluZy1ib3R0b206IDVweDsKKwkJfQorCQlRUHVzaEJ1dHRvbjpkaXNhYmxlZCB7CisJCQljb2xvcjogIzliOTQ4OTsKKwkJCWJhY2tncm91bmQtY29sb3I6ICNlZWU5ZGY7CisJCQlib3JkZXItY29sb3I6ICNiZGI2YWE7CisJCX0KKwkJUVB1c2hCdXR0b24jc3RyZWFtQnV0dG9uIHsgYmFja2dyb3VuZC1jb2xvcjogI2Q5ZWRmZjsgfQorCQlRUHVzaEJ1dHRvbiNicm9hZGNhc3RCdXR0b24geyBiYWNrZ3JvdW5kLWNvbG9yOiAjZWFkZmZmOyB9CisJCVFQdXNoQnV0dG9uI3JlY29yZEJ1dHRvbiB7IGJhY2tncm91bmQtY29sb3I6ICNmZmRjZDQ7IH0KKwkJUVB1c2hCdXR0b24jcGF1c2VSZWNvcmRCdXR0b24geyBiYWNrZ3JvdW5kLWNvbG9yOiAjZmZlOWJkOyB9CisJCVFQdXNoQnV0dG9uI3JlcGxheUJ1ZmZlckJ1dHRvbiB7IGJhY2tncm91bmQtY29sb3I6ICNmZmYwYmQ7IH0KKwkJUVB1c2hCdXR0b24jc2F2ZVJlcGxheUJ1dHRvbiB7IGJhY2tncm91bmQtY29sb3I6ICNlMWYyZDc7IH0KKwkJUVB1c2hCdXR0b24jdmlydHVhbENhbUJ1dHRvbiB7IGJhY2tncm91bmQtY29sb3I6ICNlN2UxZmY7IH0KKwkJUVB1c2hCdXR0b24jdmlydHVhbENhbUNvbmZpZ0J1dHRvbiB7IGJhY2tncm91bmQtY29sb3I6ICNmNGU4ZDI7IH0KKwkJUVB1c2hCdXR0b24jbW9kZVN3aXRjaCB7IGJhY2tncm91bmQtY29sb3I6ICNkY2VjZmY7IH0KKwkJUVB1c2hCdXR0b24jc2V0dGluZ3NCdXR0b24geyBiYWNrZ3JvdW5kLWNvbG9yOiAjZmZmMGNmOyB9CisJCVFQdXNoQnV0dG9uI3N0cmVhbUJ1dHRvbltjbGFzc349InN0YXRlLWFjdGl2ZSJdLAorCQlRUHVzaEJ1dHRvbiNicm9hZGNhc3RCdXR0b25bYnJvYWRjYXN0U3RhdGU9ImFjdGl2ZSJdIHsKKwkJCWJhY2tncm91bmQtY29sb3I6ICNjOWVmZDg7CisJCQlib3JkZXItY29sb3I6ICMzOTdiNTY7CisJCX0KKwkpUVNTIikpOworCisJLyogR2l2ZSBlYWNoIHJlYWwgYWN0aW9uIGJ1dHRvbiBhIHNvZnQgYW5pbWF0ZWQgcHJlc3MgcmVzcG9uc2UuICovCisJYXV0byBhZGRDcmF5b25QcmVzc0FuaW1hdGlvbiA9IFtdKFFQdXNoQnV0dG9uICpidXR0b24pIHsKKwkJYnV0dG9uLT5zZXRDdXJzb3IoUXQ6OlBvaW50aW5nSGFuZEN1cnNvcik7CisJCVFPYmplY3Q6OmNvbm5lY3QoYnV0dG9uLCAmUVB1c2hCdXR0b246OnByZXNzZWQsIGJ1dHRvbiwgW2J1dHRvbl0oKSB7CisJCQlhdXRvICplZmZlY3QgPSBxb2JqZWN0X2Nhc3Q8UUdyYXBoaWNzT3BhY2l0eUVmZmVjdCAqPihidXR0b24tPmdyYXBoaWNzRWZmZWN0KCkpOworCQkJaWYgKCFlZmZlY3QpIHsKKwkJCQllZmZlY3QgPSBuZXcgUUdyYXBoaWNzT3BhY2l0eUVmZmVjdChidXR0b24pOworCQkJCWJ1dHRvbi0+c2V0R3JhcGhpY3NFZmZlY3QoZWZmZWN0KTsKKwkJCX0KKwkJCWZvciAoYXV0byAqcnVubmluZyA6IGVmZmVjdC0+ZmluZENoaWxkcmVuPFFQcm9wZXJ0eUFuaW1hdGlvbiAqPigpKQorCQkJCXJ1bm5pbmctPnN0b3AoKTsKKwkJCWVmZmVjdC0+c2V0T3BhY2l0eSgxLjApOworCQkJYXV0byAqYW5pbWF0aW9uID0gbmV3IFFQcm9wZXJ0eUFuaW1hdGlvbihlZmZlY3QsICJvcGFjaXR5IiwgZWZmZWN0KTsKKwkJCWFuaW1hdGlvbi0+c2V0RHVyYXRpb24oMTQ1KTsKKwkJCWFuaW1hdGlvbi0+c2V0U3RhcnRWYWx1ZSgxLjApOworCQkJYW5pbWF0aW9uLT5zZXRLZXlWYWx1ZUF0KDAuMzgsIDAuNzgpOworCQkJYW5pbWF0aW9uLT5zZXRFbmRWYWx1ZSgxLjApOworCQkJYW5pbWF0aW9uLT5zdGFydChRQWJzdHJhY3RBbmltYXRpb246OkRlbGV0ZVdoZW5TdG9wcGVkKTsKKwkJfSk7CisJfTsKKworCWZvciAoUVB1c2hCdXR0b24gKmJ1dHRvbiA6IHt1aS0+c3RyZWFtQnV0dG9uLCB1aS0+YnJvYWRjYXN0QnV0dG9uLCB1aS0+cmVjb3JkQnV0dG9uLAorCQkJCXVpLT5wYXVzZVJlY29yZEJ1dHRvbiwgdWktPnJlcGxheUJ1ZmZlckJ1dHRvbiwgdWktPnNhdmVSZXBsYXlCdXR0b24sCisJCQkJdWktPnZpcnR1YWxDYW1CdXR0b24sIHVpLT52aXJ0dWFsQ2FtQ29uZmlnQnV0dG9uLCB1aS0+bW9kZVN3aXRjaCwgdWktPnNldHRpbmdzQnV0dG9ufSkgeworCQlhZGRDcmF5b25QcmVzc0FuaW1hdGlvbihidXR0b24pOworCX0KKwogCXN0cmVhbUJ1dHRvbk1lbnUucmVzZXQobmV3IFFNZW51KCkpOwogCXN0YXJ0U3RyZWFtQWN0aW9uID0gc3RyZWFtQnV0dG9uTWVudS0+YWRkQWN0aW9uKFFUU3RyKCJCYXNpYy5NYWluLlN0YXJ0U3RyZWFtaW5nIikpOwogCXN0b3BTdHJlYW1BY3Rpb24gPSBzdHJlYW1CdXR0b25NZW51LT5hZGRBY3Rpb24oUVRTdHIoIkJhc2ljLk1haW4uU3RvcFN0cmVhbWluZyIpKTsK'
+          [System.IO.File]::WriteAllBytes($patchPath, [System.Convert]::FromBase64String($patchBase64))
+          if (-not (Test-Path -LiteralPath $patchPath)) { throw 'Could not create the embedded cartoon patch.' }
+          if ((Get-Item -LiteralPath $patchPath).Length -lt 1000) { throw 'Embedded cartoon patch appears incomplete.' }
+          Write-Host "Created patch file: $patchPath"
+
+      - name: Apply the Cartoon Buttons patch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patch = Join-Path $env:RUNNER_TEMP 'cartoon-buttons.patch'
           git -C obs-studio apply --check $patch
-          if ($LASTEXITCODE -ne 0) { throw 'Cartoon button patch does not apply cleanly.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Cartoon button patch does not match the pinned OBS source revision.' }
           git -C obs-studio apply $patch
-          if ($LASTEXITCODE -ne 0) { throw 'Could not apply cartoon button patch.' }
-          Write-Host 'Cartoon styling applied to the OBS control buttons.'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply the cartoon button patch.' }
+          Write-Host 'Cartoon styling applied. OBS button signals and control logic remain unchanged.'
 
       - name: Build OBS Studio (Release x64)
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location obs-studio
           try {
-            ./.github/scripts/Build-Windows.ps1 -Target x64 -Configuration Release
+            ./\.github/scripts/Build-Windows.ps1 -Target x64 -Configuration Release
             if ($LASTEXITCODE -ne 0) { throw 'OBS Windows build failed.' }
           }
           finally { Pop-Location }
 
-      - name: Package the portable application
+      - name: Package OBS Studio
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location obs-studio
           try {
-            ./.github/scripts/Package-Windows.ps1 -Target x64 -Configuration Release
+            ./\.github/scripts/Package-Windows.ps1 -Target x64 -Configuration Release
             if ($LASTEXITCODE -ne 0) { throw 'OBS packaging failed.' }
           }
           finally { Pop-Location }
 
-      - name: Verify OBS executable and create portable ZIP
+      - name: Verify executable and create portable ZIP
         run: |
           $ErrorActionPreference = 'Stop'
           $buildDir = Join-Path $env:GITHUB_WORKSPACE 'obs-studio/build_x64'
@@ -87,13 +96,13 @@ jobs:
           $readme = @'
           OBS Studio - Cartoon Buttons Build
 
-          Launch the application using the included obs64.exe (normally under bin\\64bit).
-          Do not move obs64.exe out of the portable folder: OBS needs its DLLs, plugins,
-          Qt files, locale files, and other runtime resources beside it.
+          Launch the included obs64.exe (normally under bin\64bit).
+          Keep the portable folder intact because OBS needs its DLLs, plugins,
+          Qt files, locale files, and runtime resources.
 
           This build is based on OBS Studio and retains its GPL licensing and notices.
-          Only the main control buttons have been restyled with a pastel, hand-drawn look.
-          Streaming, recording, replay buffer, virtual camera, and settings logic are unchanged.
+          The main control buttons have a pastel, hand-drawn style. Original OBS
+          streaming, recording, replay buffer, virtual camera, and settings logic remain intact.
           '@
           Set-Content -LiteralPath (Join-Path $portableDir 'README-Cartoon-Buttons.txt') -Value $readme -Encoding UTF8
 
